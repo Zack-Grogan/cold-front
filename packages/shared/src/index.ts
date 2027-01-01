@@ -4,3 +4,6 @@ export * from "./heat.js";
 export * from "./movement.js";
 export * from "./combat.js";
 export * from "./bindings.js";
+export * from "./world.js";
+export * from "./survival.js";
+export * from "./items.js";

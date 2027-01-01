@@ -16,7 +16,7 @@
     "dev:server": "npm run dev --workspace=@cold-front/server",
     "dev:client": "npm run dev --workspace=@cold-front/client",
     "build": "npm run build --workspace=@cold-front/shared && npm run build --workspace=@cold-front/server && npm run build --workspace=@cold-front/client",
-    "test": "npm run test --workspace=@cold-front/shared",
+    "test": "npm run test --workspace=@cold-front/shared && npm run test --workspace=@cold-front/server",
     "pretypecheck": "npm run build --workspace=@cold-front/shared",
     "typecheck": "npm run typecheck --workspace=@cold-front/shared && npm run typecheck --workspace=@cold-front/server && npm run typecheck --workspace=@cold-front/client",
     "start:server": "npm run start --workspace=@cold-front/server"
