@@ -525,13 +525,18 @@ export class ColdFrontHud {
     for (const note of snap.selfMapNotes) {
       const row = document.createElement("div");
       row.className = "item-row";
-      row.innerHTML = `<span>${note.text} <span class="item-sub">(${note.x}, ${note.z})</span></span>`;
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = `${note.text} `;
+      const coordSpan = document.createElement("span");
+      coordSpan.className = "item-sub";
+      coordSpan.textContent = `(${note.x}, ${note.z})`;
+      labelSpan.append(coordSpan);
       const del = document.createElement("button");
       del.type = "button";
       del.className = "btn-mini";
       del.textContent = "×";
       del.addEventListener("click", () => this.cb.onMapNoteDelete(note.id));
-      row.append(del);
+      row.append(labelSpan, del);
       this.mapNotesListEl.append(row);
     }
 
@@ -539,7 +544,7 @@ export class ColdFrontHud {
     this.partyBoxEl.innerHTML = "";
     if (snap.selfParty) {
       const info = document.createElement("div");
-      info.innerHTML = `Active Party Code: <b>${snap.selfParty.code}</b> (${snap.selfParty.memberIds.length}/6) · Shift+Click map to Rally Ping`;
+      info.textContent = `Active Party Code: ${snap.selfParty.code} (${snap.selfParty.memberIds.length}/6) · Shift+Click map to Rally Ping`;
       const leaveBtn = document.createElement("button");
       leaveBtn.type = "button";
       leaveBtn.className = "btn-mini";
@@ -665,16 +670,29 @@ export class ColdFrontHud {
       const li = document.createElement("li");
       li.className = "player-row";
       const color = PLAYER_COLORS[idx % PLAYER_COLORS.length] ?? "#2e86de";
-      li.innerHTML = `
-        <span class="player-name-wrap">
-          <span class="player-swatch" style="background:${color}"></span>
-          <span class="player-name">${player.id === sessionId ? `${player.name} (You)` : player.name}</span>
-        </span>
-        <span class="player-stats">
-          <span class="player-hp">HP ${Math.round(player.health)}</span>
-          <span class="player-heat">${Math.round(player.heat)}°</span>
-        </span>
-      `;
+
+      const nameWrap = document.createElement("span");
+      nameWrap.className = "player-name-wrap";
+      const swatch = document.createElement("span");
+      swatch.className = "player-swatch";
+      swatch.style.backgroundColor = color;
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "player-name";
+      nameSpan.textContent =
+        player.id === sessionId ? `${player.name} (You)` : player.name;
+      nameWrap.append(swatch, nameSpan);
+
+      const stats = document.createElement("span");
+      stats.className = "player-stats";
+      const hpSpan = document.createElement("span");
+      hpSpan.className = "player-hp";
+      hpSpan.textContent = `HP ${Math.round(player.health)}`;
+      const heatSpan = document.createElement("span");
+      heatSpan.className = "player-heat";
+      heatSpan.textContent = `${Math.round(player.heat)}°`;
+      stats.append(hpSpan, heatSpan);
+
+      li.append(nameWrap, stats);
       this.playerListEl.append(li);
     });
 
