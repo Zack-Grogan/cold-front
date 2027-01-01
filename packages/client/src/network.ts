@@ -1,0 +1,159 @@
+import { Client, type Room } from "@colyseus/sdk";
+import {
+  ROOM_NAME,
+  type FireSource,
+  type JoinOptions,
+  type MoveInput,
+  type PlayerSnapshot,
+} from "@cold-front/shared";
+import { getOrCreateGuestToken, getPreferredName, getServerUrl } from "./config";
+
+export interface WorldSnapshot {
+  roomId: string;
+  sessionId: string;
+  worldSize: number;
+  players: PlayerSnapshot[];
+  fires: FireSource[];
+}
+
+interface RawPlayerState {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  z: number;
+  rotationY: number;
+  heat: number;
+  nearFire: boolean;
+  isFrozen: boolean;
+}
+
+interface RawFireState {
+  id: string;
+  x: number;
+  z: number;
+  warmRadius: number;
+}
+
+interface RawRoomState {
+  worldSize: number;
+  players: { forEach: (cb: (value: RawPlayerState, key: string) => void) => void };
+  fires: Iterable<RawFireState>;
+}
+
+export interface NetworkHandlers {
+  onConnected: (roomId: string, sessionId: string, endpoint: string) => void;
+  onState: (snapshot: WorldSnapshot) => void;
+  onDisconnected: (reason: string, endpoint: string) => void;
+}
+
+export class GameNetwork {
+  private room: Room<RawRoomState> | null = null;
+  private lastInput: MoveInput = { dx: 0, dz: 0 };
+  private endpoint = getServerUrl();
+
+  constructor(private readonly handlers: NetworkHandlers) {}
+
+  getEndpoint(): string {
+    return this.endpoint;
+  }
+
+  async connect(): Promise<void> {
+    this.endpoint = getServerUrl();
+    if (this.room) {
+      await this.room.leave().catch(() => {});
+      this.room = null;
+    }
+
+    const client = new Client(this.endpoint);
+    const joinOptions: JoinOptions = {
+      guestToken: getOrCreateGuestToken(),
+      name: getPreferredName(),
+    };
+
+    try {
+      const room = await client.joinOrCreate<RawRoomState>(ROOM_NAME, joinOptions);
+      this.room = room;
+      this.lastInput = { dx: 0, dz: 0 };
+
+      this.handlers.onConnected(room.roomId, room.sessionId, this.endpoint);
+
+      room.onStateChange((state) => {
+        this.handlers.onState(this.extractSnapshot(room, state));
+      });
+
+      room.onLeave((code) => {
+        this.room = null;
+        this.handlers.onDisconnected(
+          `Disconnected from server (close code ${code}).`,
+          this.endpoint
+        );
+      });
+
+      room.onError((code, message) => {
+        this.handlers.onDisconnected(
+          `Server room error (${code}): ${message ?? "Unknown error"}`,
+          this.endpoint
+        );
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to reach game server.";
+      this.handlers.onDisconnected(message, this.endpoint);
+    }
+  }
+
+  sendInput(input: MoveInput): void {
+    if (!this.room) return;
+    if (
+      Math.abs(input.dx - this.lastInput.dx) < 1e-4 &&
+      Math.abs(input.dz - this.lastInput.dz) < 1e-4
+    ) {
+      return;
+    }
+    this.lastInput = { dx: input.dx, dz: input.dz };
+    this.room.send("input", this.lastInput);
+  }
+
+  private extractSnapshot(
+    room: Room<RawRoomState>,
+    state: RawRoomState
+  ): WorldSnapshot {
+    const players: PlayerSnapshot[] = [];
+    if (state.players && typeof state.players.forEach === "function") {
+      state.players.forEach((p, key) => {
+        players.push({
+          id: p.id || key,
+          name: p.name,
+          color: p.color,
+          x: p.x,
+          z: p.z,
+          rotationY: p.rotationY,
+          heat: p.heat,
+          nearFire: p.nearFire,
+          isFrozen: p.isFrozen,
+        });
+      });
+    }
+
+    const fires: FireSource[] = [];
+    if (state.fires) {
+      for (const f of state.fires) {
+        fires.push({
+          id: f.id,
+          x: f.x,
+          z: f.z,
+          warmRadius: f.warmRadius,
+        });
+      }
+    }
+
+    return {
+      roomId: room.roomId,
+      sessionId: room.sessionId,
+      worldSize: state.worldSize || 80,
+      players,
+      fires,
+    };
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "cold-front",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cold Front — top-down 3D browser survival game about not freezing (Asmongold's AI Game Jam 2027).",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c cyan,yellow \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm run dev --workspace=@cold-front/server",
+    "dev:client": "npm run dev --workspace=@cold-front/client",
+    "build": "npm run build --workspace=@cold-front/shared && npm run build --workspace=@cold-front/server && npm run build --workspace=@cold-front/client",
+    "test": "npm run test --workspace=@cold-front/shared",
+    "typecheck": "npm run typecheck --workspace=@cold-front/shared && npm run typecheck --workspace=@cold-front/server && npm run typecheck --workspace=@cold-front/client",
+    "start:server": "npm run start --workspace=@cold-front/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

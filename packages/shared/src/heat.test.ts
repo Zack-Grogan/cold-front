@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_HEAT_CONFIG,
+  FIRE_DEFAULT_WARM_RADIUS,
+  HEAT_AMBIENT_DRAIN_PER_SEC,
+  HEAT_FIRE_RECOVERY_PER_SEC,
+  HEAT_MAX,
+  HEAT_MIN,
+  WORLD_HALF_SIZE,
+  evaluateFireWarmth,
+  normalizeMoveInput,
+  stepBodyHeat,
+  stepPlayerMovement,
+  type FireSource,
+} from "./index.js";
+
+const centralFire: FireSource = {
+  id: "campfire-1",
+  x: 0,
+  z: 0,
+  warmRadius: FIRE_DEFAULT_WARM_RADIUS,
+};
+
+describe("shared body-heat simulation", () => {
+  it("drains body heat over time when away from fire", () => {
+    const result = stepBodyHeat(80, { x: 15, z: 0 }, [centralFire], 2);
+    expect(result.nearFire).toBe(false);
+    expect(result.isFrozen).toBe(false);
+    expect(result.heat).toBeCloseTo(80 - HEAT_AMBIENT_DRAIN_PER_SEC * 2, 5);
+    expect(result.delta).toBeLessThan(0);
+  });
+
+  it("clamps body heat at 0 and marks survivor as frozen", () => {
+    const result = stepBodyHeat(1, { x: 20, z: 20 }, [centralFire], 10);
+    expect(result.heat).toBe(HEAT_MIN);
+    expect(result.isFrozen).toBe(true);
+    expect(result.nearFire).toBe(false);
+  });
+
+  it("recovers body heat when inside a fire's warm radius", () => {
+    const result = stepBodyHeat(50, { x: 0, z: 0 }, [centralFire], 1);
+    expect(result.nearFire).toBe(true);
+    expect(result.isFrozen).toBe(false);
+    expect(result.heat).toBeCloseTo(50 + HEAT_FIRE_RECOVERY_PER_SEC, 5);
+    expect(result.delta).toBeGreaterThan(0);
+  });
+
+  it("warms faster at the center of the fire than at the outer warm edge", () => {
+    const atCenter = stepBodyHeat(40, { x: 0, z: 0 }, [centralFire], 1);
+    const atEdge = stepBodyHeat(
+      40,
+      { x: FIRE_DEFAULT_WARM_RADIUS, z: 0 },
+      [centralFire],
+      1
+    );
+    expect(atCenter.nearFire).toBe(true);
+    expect(atEdge.nearFire).toBe(true);
+    expect(atCenter.delta).toBeGreaterThan(atEdge.delta);
+    expect(atEdge.delta).toBeCloseTo(HEAT_FIRE_RECOVERY_PER_SEC * 0.5, 5);
+  });
+
+  it("drains heat when standing just outside the fire's warm radius", () => {
+    const result = stepBodyHeat(
+      60,
+      { x: FIRE_DEFAULT_WARM_RADIUS + 0.05, z: 0 },
+      [centralFire],
+      1
+    );
+    expect(result.nearFire).toBe(false);
+    expect(result.delta).toBeCloseTo(-HEAT_AMBIENT_DRAIN_PER_SEC, 5);
+  });
+
+  it("clamps body heat at maximum when warming near fire", () => {
+    const result = stepBodyHeat(99, { x: 0.5, z: 0.5 }, [centralFire], 5);
+    expect(result.heat).toBe(HEAT_MAX);
+    expect(result.nearFire).toBe(true);
+  });
+
+  it("selects the strongest warmth factor across multiple fires", () => {
+    const fires: FireSource[] = [
+      { id: "far", x: 10, z: 0, warmRadius: 4 },
+      { id: "near", x: 3, z: 0, warmRadius: 4 },
+    ];
+    const warmth = evaluateFireWarmth({ x: 3, z: 0 }, fires);
+    expect(warmth.nearFire).toBe(true);
+    expect(warmth.warmthFactor).toBeCloseTo(1, 5);
+  });
+
+  it("returns unchanged clamped heat when dtSeconds is zero or negative", () => {
+    const zero = stepBodyHeat(72, { x: 10, z: 10 }, [centralFire], 0);
+    const neg = stepBodyHeat(72, { x: 0, z: 0 }, [centralFire], -1);
+    expect(zero.heat).toBe(72);
+    expect(zero.delta).toBe(0);
+    expect(neg.heat).toBe(72);
+    expect(neg.delta).toBe(0);
+  });
+
+  it("respects custom heat config overrides", () => {
+    const result = stepBodyHeat(50, { x: 20, z: 0 }, [], 2, {
+      ...DEFAULT_HEAT_CONFIG,
+      ambientDrainPerSec: 5,
+    });
+    expect(result.heat).toBe(40);
+  });
+});
+
+describe("shared movement helpers", () => {
+  it("normalizes diagonal input so diagonal speed never exceeds 1", () => {
+    const normalized = normalizeMoveInput({ dx: 1, dz: 1 });
+    expect(Math.hypot(normalized.dx, normalized.dz)).toBeCloseTo(1, 5);
+  });
+
+  it("clamps player movement inside the snow-plane world boundaries", () => {
+    const moved = stepPlayerMovement(
+      { x: WORLD_HALF_SIZE - 0.5, z: 0 },
+      { dx: 1, dz: 0 },
+      5
+    );
+    expect(moved.x).toBeLessThan(WORLD_HALF_SIZE);
+    expect(moved.rotationY).not.toBeNull();
+  });
+});
