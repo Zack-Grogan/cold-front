@@ -10,3 +10,4 @@ export * from "./items.js";
 export * from "./building.js";
 export * from "./mobs.js";
 export * from "./storyteller.js";
+export * from "./simulation.js";
