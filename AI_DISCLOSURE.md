@@ -1,0 +1,50 @@
+# AI Disclosure — Cold Front
+
+Running compliance log of every AI model and tool used to build **Cold Front** for **Asmongold's AI Game Jam 2027** (dev window: Jan 1–28, 2027).
+
+---
+
+## Public Summary (itch.io Submission Copy — Max 1,500 Characters, No Links)
+
+> Keep the text inside the block below strictly under 1,500 characters and free of any URLs or links so it can be pasted directly into the jam submission form.
+
+```text
+Cold Front is developed with AI assistance across design documentation, programming, and debugging, with all gameplay, architecture, and creative direction overseen by Zackariah Grogan.
+
+Design & Writing: Grok Bot assisted with initial world design research, scope planning, and the Item & Systems Compendium on Jan 1, 2027.
+
+Code & Debugging: A Grok Build cloud agent running Claude Opus 5.6 was started on Jan 1, 2027 and cancelled a few minutes later to manage cost, with no code merged. The initial TypeScript monorepo scaffold, authoritative Colyseus server, Three.js top-down browser client, shared body-heat simulation and unit tests, architecture docs, and build plan were written and verified by a Grok Build cloud agent running Gemini Neon on Jan 1, 2027.
+
+Art, 3D Models, Audio, Cover & Trailer: No AI-generated art, 3D models, textures, animations, audio, cover art, or trailer assets have been used yet. The current playable build uses only programmatic Three.js geometric primitives (boxes, capsules, cylinders, planes) and flat colors. This summary will be updated before submission whenever new AI tools or assets are introduced.
+```
+
+---
+
+## Detailed AI Usage Log
+
+Categories tracked per jam rules: `code`, `debugging`, `art`, `audio`, `writing`, `cover`, `trailer`.
+
+| Date (2027) | AI Model / Tool | Category | What It Was Used For | Repo Paths / Scope | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 2027-01-01 | **Grok Bot** (Zack's AI assistant) | `writing` | Game design research, persistent-world hybrid design spec, scope & cut-line analysis, and Item & Systems Compendium (weapons, food, building materials, armor, mobs, environment, Claim Stake). | Design source specs distilled into `docs/PHASES.md`, `docs/TECH.md`, `README.md` | Starting tuning values authored as playtest baselines. |
+| 2027-01-01 | **Claude Opus 5.6** (via Grok Build cloud agent) | `code`, `writing` | Initial kickoff run started on this repository and cancelled a few minutes in to save cost. | None (no branch or commits merged) | Recorded for full transparency. |
+| 2027-01-01 | **Gemini Neon** (via Grok Build cloud agent) | `code`, `debugging`, `writing` | Monorepo kickoff scaffold (`shared`, `server`, `client`), authoritative Colyseus server & Three.js placeholder-graphics prototype, shared heat/movement logic and Vitest unit tests, build & live multiplayer verification, plus `docs/PHASES.md`, `docs/TECH.md`, `CHANGELOG.md`, `AI_DISCLOSURE.md`, and `README.md`. | `package.json`, `tsconfig.base.json`, `packages/shared/**`, `packages/server/**`, `packages/client/**`, `docs/PHASES.md`, `docs/TECH.md`, `CHANGELOG.md`, `AI_DISCLOSURE.md`, `README.md` | Placeholder geometric primitives & flat colors only; no AI art or audio generated. |
+
+---
+
+## Current Non-AI / Placeholder Status
+
+- **Art & 3D Models:** None generated yet. All visuals are hand-coded Three.js primitive geometries (`PlaneGeometry`, `BoxGeometry`, `CapsuleGeometry`, `CylinderGeometry`, `RingGeometry`, `CircleGeometry`) with flat solid colors.
+- **Audio:** None generated or added yet.
+- **Cover Art & Trailer:** None generated or added yet.
+- **Third-Party Assets:** None added yet (standard open-source runtime libraries only: Three.js, Colyseus, Vite, Express, TypeScript, Vitest).
+
+---
+
+## Template for Future Entries
+
+Copy and append a row to the **Detailed AI Usage Log** table above whenever a new AI model, tool, or asset workflow is used, and update the **Public Summary** (staying ≤ 1,500 characters with no links):
+
+```markdown
+| YYYY-MM-DD | **Model / Tool Name** (platform/version) | `code` / `debugging` / `art` / `audio` / `writing` / `cover` / `trailer` | Concise description of what was generated, edited, or debugged. | Exact file paths or folders in repo | Human edits, Blender cleanup, verification, or third-party credits. |
+```
