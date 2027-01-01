@@ -1,9 +1,13 @@
 import { Client, type Room } from "@colyseus/sdk";
 import {
+  HEALTH_MAX,
   ROOM_NAME,
+  type AbilityMessage,
+  type AttackMessage,
+  type CombatVisualEvent,
   type FireSource,
   type JoinOptions,
-  type MoveInput,
+  type MoveTargetMessage,
   type PlayerSnapshot,
 } from "@cold-front/shared";
 import { getOrCreateGuestToken, getPreferredName, getServerUrl } from "./config";
@@ -26,6 +30,18 @@ interface RawPlayerState {
   heat: number;
   nearFire: boolean;
   isFrozen: boolean;
+  hp: number;
+  maxHp: number;
+  hasMoveTarget: boolean;
+  moveTargetX: number;
+  moveTargetZ: number;
+  attackCooldown: number;
+  qCooldown: number;
+  wCooldown: number;
+  eCooldown: number;
+  rCooldown: number;
+  sprintRemaining: number;
+  wrapRemaining: number;
 }
 
 interface RawFireState {
@@ -44,6 +60,7 @@ interface RawRoomState {
 export interface NetworkHandlers {
   onConnected: (roomId: string, sessionId: string, endpoint: string) => void;
   onState: (snapshot: WorldSnapshot) => void;
+  onCombatEvent: (event: CombatVisualEvent) => void;
   onDisconnected: (reason: string, endpoint: string) => void;
 }
 
@@ -72,7 +89,6 @@ function formatConnectionError(error: unknown): string {
 
 export class GameNetwork {
   private room: Room<RawRoomState> | null = null;
-  private lastInput: MoveInput = { dx: 0, dz: 0 };
   private endpoint = getServerUrl();
 
   constructor(private readonly handlers: NetworkHandlers) {}
@@ -98,13 +114,17 @@ export class GameNetwork {
       const client = new Client(this.endpoint);
       const room = await client.joinOrCreate<RawRoomState>(ROOM_NAME, joinOptions);
       this.room = room;
-      this.lastInput = { dx: 0, dz: 0 };
 
       this.handlers.onConnected(room.roomId, room.sessionId, this.endpoint);
 
       room.onStateChange((state) => {
         if (this.room !== room) return;
         this.handlers.onState(this.extractSnapshot(room, state));
+      });
+
+      room.onMessage("combatEvent", (payload: CombatVisualEvent) => {
+        if (this.room !== room) return;
+        this.handlers.onCombatEvent(payload);
       });
 
       room.onLeave((code) => {
@@ -128,16 +148,24 @@ export class GameNetwork {
     }
   }
 
-  sendInput(input: MoveInput): void {
+  sendMoveTarget(target: MoveTargetMessage): void {
     if (!this.room) return;
-    if (
-      Math.abs(input.dx - this.lastInput.dx) < 1e-4 &&
-      Math.abs(input.dz - this.lastInput.dz) < 1e-4
-    ) {
-      return;
-    }
-    this.lastInput = { dx: input.dx, dz: input.dz };
-    this.room.send("input", this.lastInput);
+    this.room.send("moveTarget", target);
+  }
+
+  sendStopMove(): void {
+    if (!this.room) return;
+    this.room.send("stopMove");
+  }
+
+  sendAttack(attack: AttackMessage): void {
+    if (!this.room) return;
+    this.room.send("attack", attack);
+  }
+
+  sendAbility(ability: AbilityMessage): void {
+    if (!this.room) return;
+    this.room.send("ability", ability);
   }
 
   private extractSnapshot(
@@ -157,6 +185,18 @@ export class GameNetwork {
           heat: p.heat,
           nearFire: p.nearFire,
           isFrozen: p.isFrozen,
+          hp: p.hp ?? HEALTH_MAX,
+          maxHp: p.maxHp ?? HEALTH_MAX,
+          hasMoveTarget: Boolean(p.hasMoveTarget),
+          moveTargetX: p.moveTargetX ?? p.x,
+          moveTargetZ: p.moveTargetZ ?? p.z,
+          attackCooldown: p.attackCooldown ?? 0,
+          qCooldown: p.qCooldown ?? 0,
+          wCooldown: p.wCooldown ?? 0,
+          eCooldown: p.eCooldown ?? 0,
+          rCooldown: p.rCooldown ?? 0,
+          sprintRemaining: p.sprintRemaining ?? 0,
+          wrapRemaining: p.wrapRemaining ?? 0,
         });
       });
     }

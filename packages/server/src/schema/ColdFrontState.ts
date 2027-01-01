@@ -1,5 +1,5 @@
 import { ArraySchema, MapSchema, Schema, type } from "@colyseus/schema";
-import { WORLD_SIZE } from "@cold-front/shared";
+import { HEALTH_MAX, HEAT_START, WORLD_SIZE } from "@cold-front/shared";
 
 export class FireState extends Schema {
   @type("string") id = "";
@@ -15,9 +15,21 @@ export class PlayerState extends Schema {
   @type("number") x = 0;
   @type("number") z = 0;
   @type("number") rotationY = 0;
-  @type("number") heat = 85;
+  @type("number") heat = HEAT_START;
   @type("boolean") nearFire = false;
   @type("boolean") isFrozen = false;
+  @type("number") hp = HEALTH_MAX;
+  @type("number") maxHp = HEALTH_MAX;
+  @type("boolean") hasMoveTarget = false;
+  @type("number") moveTargetX = 0;
+  @type("number") moveTargetZ = 0;
+  @type("number") attackCooldown = 0;
+  @type("number") qCooldown = 0;
+  @type("number") wCooldown = 0;
+  @type("number") eCooldown = 0;
+  @type("number") rCooldown = 0;
+  @type("number") sprintRemaining = 0;
+  @type("number") wrapRemaining = 0;
 }
 
 export class ColdFrontState extends Schema {

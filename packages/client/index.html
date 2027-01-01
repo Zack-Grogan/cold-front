@@ -13,6 +13,7 @@
   <body>
     <div id="app">
       <canvas id="game-canvas"></canvas>
+      <div id="floating-text-layer" aria-hidden="true"></div>
 
       <div id="hud">
         <div class="hud-top-left">
@@ -28,17 +29,36 @@
           <ul id="player-list" class="player-list"></ul>
         </div>
 
+        <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+
         <div class="hud-bottom-center">
-          <div class="heat-header">
-            <span class="heat-label">BODY HEAT</span>
-            <span id="heat-status" class="heat-status status-chilling">Chilling</span>
-            <span id="heat-value" class="heat-value">85 / 100</span>
+          <div id="action-bar" class="action-bar" aria-label="Action bar"></div>
+
+          <div class="bars-grid">
+            <div class="meter-block">
+              <div class="meter-header">
+                <span class="meter-label">HEALTH</span>
+                <span id="hp-value" class="meter-value">100 / 100</span>
+              </div>
+              <div class="meter-track">
+                <div id="hp-fill" class="meter-fill hp-fill" style="width: 100%"></div>
+              </div>
+            </div>
+
+            <div class="meter-block">
+              <div class="meter-header">
+                <span class="meter-label">BODY HEAT</span>
+                <span id="heat-status" class="heat-status status-chilling">Chilling</span>
+                <span id="heat-value" class="meter-value">85 / 100</span>
+              </div>
+              <div class="meter-track">
+                <div id="heat-fill" class="meter-fill heat-fill" style="width: 85%"></div>
+              </div>
+            </div>
           </div>
-          <div class="heat-track">
-            <div id="heat-fill" class="heat-fill" style="width: 85%"></div>
-          </div>
+
           <div class="controls-hint">
-            WASD / Arrows to move · Scroll to zoom · Stand inside the orange fire ring to warm up
+            Right-Click (hold): Move · Left-Click: Melee Swing · Q/W/E/R: Actions · S: Stop · Scroll: Zoom
           </div>
         </div>
       </div>

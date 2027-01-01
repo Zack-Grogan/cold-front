@@ -5,7 +5,7 @@ Zackariah Grogan's entry for **Asmongold's AI Game Jam 2027** (Jan 1–28, 2027)
 
 Cold Front drops you onto a procedurally generated glacier valley where you play directly as a single survivor — no colony or NPC management. Balance body heat, wetness, and hunger; wear your Carried Wrap as a cloak or pitch it as a windbreak (and guard it from thieves); build enclosed heated huts from snow, ice, wood, and stone; ally in small parties or raid rival bases; and survive Polar Bears, Ice Stalkers, and a server-wide Shard AI Storyteller.
 
-> **Current milestone (Phase 0 — Placeholder Graphics Slice):** Minimal authoritative multiplayer vertical slice using Three.js geometric primitives and flat colors only (~70° top-down camera, snow plane, WASD movement, multi-player colored capsules, central cylinder campfire, server-authoritative body heat drain/recovery, and heat HUD).
+> **Current milestone (Phase 0 — Placeholder Graphics Slice):** Authoritative multiplayer vertical slice using Three.js geometric primitives and flat colors only (~58° League-style top-down camera, snow plane, right-click click-to-move, left-click melee swing with placeholder HP & hit feedback, Q/W/E/R action bar backed by a data-driven binding layer, multi-player colored capsules, central cylinder campfire, server-authoritative body heat drain/recovery, and automatic Local Preview + 2 bots on static hosting).
 
 ---
 
@@ -53,7 +53,22 @@ npm run dev
 - **Colyseus Server:** `http://localhost:2567` (health check: `GET http://localhost:2567/health`, WebSocket: `ws://localhost:2567`)
 - **Browser Client:** `http://localhost:5173`
 
-Open two browser tabs at `http://localhost:5173` (optionally add `?name=Alice` and `?name=Bob`) to see two colored capsules move independently with **WASD / Arrow keys**, lose body heat out on the snow, and recover body heat inside the orange fire ring.
+Open two browser tabs at `http://localhost:5173` (optionally add `?name=Alice` and `?name=Bob`, or `?offline=1` to test the Local Preview + 2 bots mode) to see colored capsules steer via right-click click-to-move, swing at each other with left-click, trigger Q/W/E/R core actions, lose body heat out on the snow, and recover body heat inside the orange fire ring.
+
+### Controls (League-Style, Data-Driven Bindings)
+
+| Input | Action | Details |
+| :--- | :--- | :--- |
+| **Right-Click** *(or hold)* | Move | Click-to-move with a cyan ground destination marker; holding right-click continuously steers toward cursor (server-authoritative). Browser context menu is suppressed on the canvas. |
+| **Left-Click** | Melee Swing | Short-range frontal arc (`2.4 m`, `~108°`, `0.65 s` cooldown, `15` placeholder damage) toward cursor, validated on the server with swing arc visual, hit flash, and floating damage numbers. |
+| **`Q`** | **Shove** | Non-lethal frontal push (`2.7 m`, `4 s` cooldown) that knocks nearby survivors/bots back `3.2 m`. |
+| **`W`** | **Warmup Sprint** | `+55%` movement speed burst for `2.5 s` (`6 s` cooldown). |
+| **`E`** | **Carried Wrap** | Pull your hide wrap tight for `5 s` (`8 s` cooldown), halving ambient cold drain. |
+| **`R`** | **Kindle Surge** | Emergency tinder flare (`12 s` cooldown) restoring `+18` body heat instantly. |
+| **`S`** | Stop Movement | Immediately cancels the active click-to-move destination. |
+| **`I` / `Tab`** | Inventory *(Phase 1)* | Pre-registered in `ActionBindingRegistry` for upcoming inventory UI & tutorials. |
+| **`B` / `M` / `F`** | Build / Map / Interact | Pre-registered in `ActionBindingRegistry` for upcoming Phases 1–3 & tutorials. |
+| **Scroll Wheel** | Zoom | Adjusts camera zoom (`0.8×–1.25×`) at fixed `58°` pitch (no camera rotation). |
 
 ### Scripts
 ```bash

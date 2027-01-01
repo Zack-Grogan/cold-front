@@ -11,6 +11,7 @@ import {
   evaluateFireWarmth,
   normalizeMoveInput,
   stepBodyHeat,
+  stepMoveTowardTarget,
   stepPlayerMovement,
   type FireSource,
 } from "./index.js";
@@ -99,16 +100,17 @@ describe("shared body-heat simulation", () => {
     expect(neg.delta).toBe(0);
   });
 
-  it("respects custom heat config overrides", () => {
+  it("respects custom heat config overrides including Carried Wrap drain multiplier", () => {
     const result = stepBodyHeat(50, { x: 20, z: 0 }, [], 2, {
       ...DEFAULT_HEAT_CONFIG,
       ambientDrainPerSec: 5,
+      drainMultiplier: 0.5,
     });
-    expect(result.heat).toBe(40);
+    expect(result.heat).toBe(45);
   });
 });
 
-describe("shared movement helpers", () => {
+describe("shared movement & click-to-move helpers", () => {
   it("normalizes diagonal input so diagonal speed never exceeds 1", () => {
     const normalized = normalizeMoveInput({ dx: 1, dz: 1 });
     expect(Math.hypot(normalized.dx, normalized.dz)).toBeCloseTo(1, 5);
@@ -122,5 +124,27 @@ describe("shared movement helpers", () => {
     );
     expect(moved.x).toBeCloseTo(WORLD_HALF_SIZE - PLAYER_RADIUS, 5);
     expect(moved.rotationY).not.toBeNull();
+  });
+
+  it("steers toward a click-to-move destination without overshooting", () => {
+    const step1 = stepMoveTowardTarget({ x: 0, z: 0 }, { x: 10, z: 0 }, 0.5, 6);
+    expect(step1.x).toBeCloseTo(3, 5);
+    expect(step1.z).toBeCloseTo(0, 5);
+    expect(step1.arrived).toBe(false);
+
+    const stepArrive = stepMoveTowardTarget({ x: 9, z: 0 }, { x: 10, z: 0 }, 0.5, 6);
+    expect(stepArrive.x).toBeCloseTo(10, 5);
+    expect(stepArrive.arrived).toBe(true);
+  });
+
+  it("clamps click-to-move destinations outside the world edge", () => {
+    const clamped = stepMoveTowardTarget(
+      { x: WORLD_HALF_SIZE - 1, z: 0 },
+      { x: WORLD_HALF_SIZE + 50, z: 0 },
+      2,
+      10
+    );
+    expect(clamped.x).toBeCloseTo(WORLD_HALF_SIZE - PLAYER_RADIUS, 5);
+    expect(clamped.arrived).toBe(true);
   });
 });

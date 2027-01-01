@@ -11,6 +11,7 @@ export const DEFAULT_HEAT_CONFIG: HeatStepConfig = {
   maxHeat: HEAT_MAX,
   ambientDrainPerSec: HEAT_AMBIENT_DRAIN_PER_SEC,
   fireRecoveryPerSec: HEAT_FIRE_RECOVERY_PER_SEC,
+  drainMultiplier: 1.0,
 };
 
 export function clamp(value: number, min: number, max: number): number {
@@ -80,9 +81,13 @@ export function stepBodyHeat(
     };
   }
 
+  const drainScale = Number.isFinite(config.drainMultiplier)
+    ? Math.max(0, config.drainMultiplier)
+    : 1.0;
+
   const rawDelta = nearFire
     ? config.fireRecoveryPerSec * warmthFactor * dtSeconds
-    : -config.ambientDrainPerSec * dtSeconds;
+    : -config.ambientDrainPerSec * drainScale * dtSeconds;
 
   const nextHeat = clamp(clampedStart + rawDelta, config.minHeat, config.maxHeat);
 

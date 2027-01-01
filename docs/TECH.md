@@ -10,9 +10,9 @@ Cold Front uses an **npm workspaces** TypeScript monorepo split into three packa
 
 | Package | Path | Runtime | Responsibilities |
 | :--- | :--- | :--- | :--- |
-| `@cold-front/shared` | `packages/shared` | Node + Browser | Pure deterministic simulation math (`stepBodyHeat`, `stepPlayerMovement`, enclosed-room/combat helpers), shared constants, tuning values, input/message contracts, unit tests (Vitest). |
+| `@cold-front/shared` | `packages/shared` | Node + Browser | Pure deterministic simulation math (`stepBodyHeat`, `stepMoveTowardTarget`, `evaluateMeleeArc`, `ActionBindingRegistry`, enclosed-room/combat helpers), shared constants, tuning values, input/message contracts, unit tests (Vitest). |
 | `@cold-front/server` | `packages/server` | Node.js (Colyseus 0.18) | Authoritative shard rooms (`ColdFrontRoom`), fixed-timestep simulation loop, AI mobs & autonomous survivor bots, Shard AI Storyteller, persistence snapshots, guest/OAuth identity, health/CORS endpoints. |
-| `@cold-front/client` | `packages/client` | Browser (Vite + Three.js) | Top-down ~70° 3D renderer, input capture, visual interpolation/prediction, roof/canopy occlusion fade, whiteout fog & audio, HUD, guest token storage, offline/error UX. Builds to a static HTML5 bundle for itch.io ZIP submission. |
+| `@cold-front/client` | `packages/client` | Browser (Vite + Three.js) | Top-down ~58° League-style 3D renderer (55–60° horizon tilt, fixed orientation, no rotation), click-to-move & melee cursor raycasting, data-driven QWER/key binding layer, visual interpolation, roof/canopy occlusion fade, whiteout fog & audio, HUD, guest token storage, local solo+bots preview & offline/error UX. Builds to a static HTML5 bundle for itch.io ZIP submission. |
 
 ### Architectural Boundary
 - **Zero game rules live only on the client.** Movement bounds, heat/wetness/hunger calculations, weapon hits, door/wall HP, enclosed-room heating, container loot, Claim Stake ownership, and Storyteller events are executed authoritatively on the server.
@@ -24,8 +24,11 @@ Cold Front uses an **npm workspaces** TypeScript monorepo split into three packa
 
 - **Simulation tick rate:** **20 Hz** target cadence (`50 ms` interval via Colyseus `setSimulationInterval`), passing variable elapsed time capped at `<= 0.25 s` (`250 ms`) to movement and heat steps to protect against host stalls (can tighten to strict fixed-timestep accumulator in Phase 3 if client rollback prediction is added).
 - **State patch rate:** Colyseus binary schema patches broadcast at **20 Hz** (tunable to 10–15 Hz if bandwidth spikes under 32 players + 12 bots + mobs).
-- **Client rendering:** Runs at native display refresh (`60+ fps` via `requestAnimationFrame`), smoothly interpolating remote entities (`exp(-k * dt)` smoothing) and applying fixed-pitch ~70° camera tracking centered on the local survivor.
-- **Input flow:** Clients send compact intent payloads (e.g., normalized `{ dx, dz }`, sprint/dodge/attack/interact actions). The server validates ranges, normalizes vectors to prevent diagonal speed exploits, applies stamina/cold/weight modifiers, and updates authoritative state.
+- **Client rendering:** Runs at native display refresh (`60+ fps` via `requestAnimationFrame`), smoothly interpolating remote entities (`exp(-k * dt)` smoothing) and applying fixed-pitch **~58°** camera tracking (`CAMERA_PITCH_DEGREES = 58`, `CAMERA_HEIGHT = 17.5`, tuned in the 55–60° League-style range with fixed orientation and no camera rotation) centered on the local survivor.
+- **Input & action flow:**
+  - **Click-to-move:** Right-click (or hold right-click) raycasts the cursor onto the `y = 0` snow plane and sends `moveTarget { x, z }` to the server (`stopMove` on `S`). The server clamps the destination to world bounds and steers the survivor authoritatively via `stepMoveTowardTarget`.
+  - **Melee & abilities:** Left-click sends `attack { aimX, aimZ }`; `Q`/`W`/`E`/`R` send `ability { slot, aimX, aimZ }`. The server validates cooldowns, evaluates frontal melee/shove arcs (`evaluateMeleeArc`), applies damage/knockback/buffs, and broadcasts lightweight `combatEvent` visuals.
+  - **Data-driven bindings:** `ActionBindingRegistry` (`packages/shared/src/bindings.ts`) maps `KeyboardEvent.code` values to typed actions (`ability_q`..`ability_r`, `stop_move`, `toggle_inventory`, `toggle_build`, `toggle_map`, `interact`) with runtime rebinding, conflict clearing, and dynamic registration for tutorials and future UI menus.
 
 ---
 
@@ -35,7 +38,7 @@ Cold Front uses an **npm workspaces** TypeScript monorepo split into three packa
 State is synchronized using delta-compressed binary schemas:
 - **Phase 0 (live today):**
   - `ColdFrontState`: `worldSize`, `players: MapSchema<PlayerState>`, `fires: ArraySchema<FireState>`.
-  - `PlayerState`: `id`, `name`, `color`, `x`, `z`, `rotationY`, `heat`, `nearFire`, `isFrozen`.
+  - `PlayerState`: `id`, `name`, `color`, `x`, `z`, `rotationY`, `heat`, `nearFire`, `isFrozen`, `hp`, `maxHp`, `hasMoveTarget`, `moveTargetX`, `moveTargetZ`, `attackCooldown`, `qCooldown`, `wCooldown`, `eCooldown`, `rCooldown`, `sprintRemaining`, `wrapRemaining`.
   - `FireState`: `id`, `x`, `z`, `warmRadius`.
 - **Target Launch Schema (Phases 1–4):**
   - `WorldMeta`: `seed`, `timeOfDay`, `ambientTempC`, `weatherState`, `windDirRad`, `shardHeat`.
