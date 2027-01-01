@@ -47,6 +47,29 @@ export interface NetworkHandlers {
   onDisconnected: (reason: string, endpoint: string) => void;
 }
 
+function formatConnectionError(error: unknown): string {
+  if (typeof error === "string" && error.trim() && error !== "[object Object]") {
+    return error.trim();
+  }
+  if (error instanceof Error) {
+    const msg = error.message?.trim();
+    if (msg && msg !== "[object Object]") {
+      return msg;
+    }
+  }
+  if (error && typeof error === "object") {
+    const rec = error as Record<string, unknown>;
+    const candidate = rec.message ?? rec.error ?? rec.statusText;
+    if (typeof candidate === "string" && candidate.trim() && candidate !== "[object Object]") {
+      return candidate.trim();
+    }
+    if (typeof rec.status === "number") {
+      return `Could not reach the multiplayer server (HTTP ${rec.status}).`;
+    }
+  }
+  return "Could not reach the multiplayer game server.";
+}
+
 export class GameNetwork {
   private room: Room<RawRoomState> | null = null;
   private lastInput: MoveInput = { dx: 0, dz: 0 };
@@ -58,8 +81,8 @@ export class GameNetwork {
     return this.endpoint;
   }
 
-  async connect(): Promise<void> {
-    this.endpoint = getServerUrl();
+  async connect(explicitEndpoint?: string): Promise<void> {
+    this.endpoint = explicitEndpoint ?? getServerUrl();
     if (this.room) {
       const previousRoom = this.room;
       this.room = null;
@@ -101,9 +124,7 @@ export class GameNetwork {
         );
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Unable to reach game server.";
-      this.handlers.onDisconnected(message, this.endpoint);
+      this.handlers.onDisconnected(formatConnectionError(error), this.endpoint);
     }
   }
 

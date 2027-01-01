@@ -32,10 +32,12 @@ export class ColdFrontHud {
     this.errorOverlayEl.classList.add("hidden");
   }
 
-  setOfflineSolo(): void {
-    this.badgeEl.textContent = "Solo Offline";
+  setOfflineSolo(isStaticPreview = false): void {
+    this.badgeEl.textContent = isStaticPreview ? "Local Preview" : "Solo Offline";
     this.badgeEl.className = "badge badge-connecting";
-    this.shardInfoEl.textContent = "Local solo preview · No server connected";
+    this.shardInfoEl.textContent = isStaticPreview
+      ? "Playable local sim + 2 bots · Pass ?server=wss://... for multiplayer"
+      : "Local solo preview · No server connected";
     this.errorOverlayEl.classList.add("hidden");
   }
 

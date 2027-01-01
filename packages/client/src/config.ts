@@ -15,7 +15,30 @@ function sanitizeEndpoint(raw: string): string | null {
   }
 }
 
-export function getServerUrl(): string {
+function isLocalHostname(hostname: string): boolean {
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
+  ) {
+    return true;
+  }
+  if (/^10\./.test(hostname) || /^192\.168\./.test(hostname)) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns the Colyseus server endpoint when one is explicitly configured
+ * (?server= or VITE_SERVER_URL) or when running on a local host.
+ * Returns null on static hosting with no external game server attached.
+ */
+export function getConfiguredServerUrl(): string | null {
   const params = new URLSearchParams(window.location.search);
   const queryOverride = params.get("server")?.trim();
   if (queryOverride) {
@@ -29,12 +52,23 @@ export function getServerUrl(): string {
     if (safe) return safe;
   }
 
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  if (window.location.port === "5173") {
-    const host = window.location.hostname || "localhost";
-    return `${protocol}//${host}:${DEFAULT_SERVER_PORT}`;
+  const hostname = window.location.hostname || "localhost";
+  if (!isLocalHostname(hostname)) {
+    return null;
   }
 
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (window.location.port === "5173") {
+    return `${protocol}//${hostname}:${DEFAULT_SERVER_PORT}`;
+  }
+
+  return `${protocol}//${window.location.host}`;
+}
+
+export function getServerUrl(): string {
+  const configured = getConfiguredServerUrl();
+  if (configured) return configured;
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}`;
 }
 
