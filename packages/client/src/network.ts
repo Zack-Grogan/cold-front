@@ -1,66 +1,27 @@
+// [NET-01] Colyseus multiplayer client bridge supporting full Phase 1-4 actions & snapshots
+
 import { Client, type Room } from "@colyseus/sdk";
 import {
-  HEALTH_MAX,
   ROOM_NAME,
   type AbilityMessage,
   type AttackMessage,
+  type BuildingMaterial,
   type CombatVisualEvent,
-  type FireSource,
+  type ItemId,
   type JoinOptions,
   type MoveTargetMessage,
-  type PlayerSnapshot,
+  type SnowCodePattern,
+  type StructureKind,
+  type ViewerStateSnapshot,
 } from "@cold-front/shared";
 import { getOrCreateGuestToken, getPreferredName, getServerUrl } from "./config";
 
-export interface WorldSnapshot {
-  roomId: string;
-  sessionId: string;
-  worldSize: number;
-  players: PlayerSnapshot[];
-  fires: FireSource[];
-}
-
-interface RawPlayerState {
-  id: string;
-  name: string;
-  color: string;
-  x: number;
-  z: number;
-  rotationY: number;
-  heat: number;
-  nearFire: boolean;
-  isFrozen: boolean;
-  hp: number;
-  maxHp: number;
-  hasMoveTarget: boolean;
-  moveTargetX: number;
-  moveTargetZ: number;
-  attackCooldown: number;
-  qCooldown: number;
-  wCooldown: number;
-  eCooldown: number;
-  rCooldown: number;
-  sprintRemaining: number;
-  wrapRemaining: number;
-}
-
-interface RawFireState {
-  id: string;
-  x: number;
-  z: number;
-  warmRadius: number;
-}
-
-interface RawRoomState {
-  worldSize: number;
-  players: { forEach: (cb: (value: RawPlayerState, key: string) => void) => void };
-  fires: Iterable<RawFireState>;
-}
-
 export interface NetworkHandlers {
   onConnected: (roomId: string, sessionId: string, endpoint: string) => void;
-  onState: (snapshot: WorldSnapshot) => void;
+  onWorldSnapshot: (snapshot: ViewerStateSnapshot, sessionId: string, roomId: string) => void;
   onCombatEvent: (event: CombatVisualEvent) => void;
+  onToast: (text: string) => void;
+  onDawnSummary: (text: string) => void;
   onDisconnected: (reason: string, endpoint: string) => void;
 }
 
@@ -88,7 +49,7 @@ function formatConnectionError(error: unknown): string {
 }
 
 export class GameNetwork {
-  private room: Room<RawRoomState> | null = null;
+  private room: Room | null = null;
   private endpoint = getServerUrl();
 
   constructor(private readonly handlers: NetworkHandlers) {}
@@ -112,19 +73,29 @@ export class GameNetwork {
 
     try {
       const client = new Client(this.endpoint);
-      const room = await client.joinOrCreate<RawRoomState>(ROOM_NAME, joinOptions);
+      const room = await client.joinOrCreate(ROOM_NAME, joinOptions);
       this.room = room;
 
       this.handlers.onConnected(room.roomId, room.sessionId, this.endpoint);
 
-      room.onStateChange((state) => {
+      room.onMessage("worldSnapshot", (payload: ViewerStateSnapshot) => {
         if (this.room !== room) return;
-        this.handlers.onState(this.extractSnapshot(room, state));
+        this.handlers.onWorldSnapshot(payload, room.sessionId, room.roomId);
       });
 
       room.onMessage("combatEvent", (payload: CombatVisualEvent) => {
         if (this.room !== room) return;
         this.handlers.onCombatEvent(payload);
+      });
+
+      room.onMessage("toast", (payload: { text?: string }) => {
+        if (this.room !== room || !payload?.text) return;
+        this.handlers.onToast(payload.text);
+      });
+
+      room.onMessage("dawnSummary", (payload: { text?: string }) => {
+        if (this.room !== room || !payload?.text) return;
+        this.handlers.onDawnSummary(payload.text);
       });
 
       room.onLeave((code) => {
@@ -149,76 +120,76 @@ export class GameNetwork {
   }
 
   sendMoveTarget(target: MoveTargetMessage): void {
-    if (!this.room) return;
-    this.room.send("moveTarget", target);
+    this.room?.send("moveTarget", target);
   }
 
   sendStopMove(): void {
-    if (!this.room) return;
-    this.room.send("stopMove");
+    this.room?.send("stopMove");
   }
 
   sendAttack(attack: AttackMessage): void {
-    if (!this.room) return;
-    this.room.send("attack", attack);
+    this.room?.send("attack", attack);
   }
 
   sendAbility(ability: AbilityMessage): void {
-    if (!this.room) return;
-    this.room.send("ability", ability);
+    this.room?.send("ability", ability);
   }
 
-  private extractSnapshot(
-    room: Room<RawRoomState>,
-    state: RawRoomState
-  ): WorldSnapshot {
-    const players: PlayerSnapshot[] = [];
-    if (state.players && typeof state.players.forEach === "function") {
-      state.players.forEach((p, key) => {
-        players.push({
-          id: p.id || key,
-          name: p.name,
-          color: p.color,
-          x: p.x,
-          z: p.z,
-          rotationY: p.rotationY,
-          heat: p.heat,
-          nearFire: p.nearFire,
-          isFrozen: p.isFrozen,
-          hp: p.hp ?? HEALTH_MAX,
-          maxHp: p.maxHp ?? HEALTH_MAX,
-          hasMoveTarget: Boolean(p.hasMoveTarget),
-          moveTargetX: p.moveTargetX ?? p.x,
-          moveTargetZ: p.moveTargetZ ?? p.z,
-          attackCooldown: p.attackCooldown ?? 0,
-          qCooldown: p.qCooldown ?? 0,
-          wCooldown: p.wCooldown ?? 0,
-          eCooldown: p.eCooldown ?? 0,
-          rCooldown: p.rCooldown ?? 0,
-          sprintRemaining: p.sprintRemaining ?? 0,
-          wrapRemaining: p.wrapRemaining ?? 0,
-        });
-      });
-    }
+  sendInteract(): void {
+    this.room?.send("interact");
+  }
 
-    const fires: FireSource[] = [];
-    if (state.fires) {
-      for (const f of state.fires) {
-        fires.push({
-          id: f.id,
-          x: f.x,
-          z: f.z,
-          warmRadius: f.warmRadius,
-        });
-      }
-    }
+  sendCraft(recipeId: string): void {
+    this.room?.send("craft", { recipeId });
+  }
 
-    return {
-      roomId: room.roomId,
-      sessionId: room.sessionId,
-      worldSize: state.worldSize || 80,
-      players,
-      fires,
-    };
+  sendEat(itemId: ItemId): void {
+    this.room?.send("eat", { itemId });
+  }
+
+  sendEquip(itemId: ItemId): void {
+    this.room?.send("equip", { itemId });
+  }
+
+  sendPlaceCampfire(): void {
+    this.room?.send("placeCampfire");
+  }
+
+  sendPitchWrap(): void {
+    this.room?.send("pitchWrap");
+  }
+
+  sendBuild(
+    kind: StructureKind,
+    material: BuildingMaterial,
+    x: number,
+    z: number,
+    snowCodePattern?: SnowCodePattern
+  ): void {
+    this.room?.send("build", { kind, material, x, z, snowCodePattern });
+  }
+
+  sendMapNoteAdd(x: number, z: number, text: string): void {
+    this.room?.send("mapNoteAdd", { x, z, text });
+  }
+
+  sendMapNoteDelete(noteId: string): void {
+    this.room?.send("mapNoteDelete", { noteId });
+  }
+
+  sendPartyCreate(): void {
+    this.room?.send("partyCreate");
+  }
+
+  sendPartyJoin(code: string): void {
+    this.room?.send("partyJoin", { code });
+  }
+
+  sendPartyLeave(): void {
+    this.room?.send("partyLeave");
+  }
+
+  sendPartyPing(x: number, z: number): void {
+    this.room?.send("partyPing", { x, z });
   }
 }
