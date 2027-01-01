@@ -22,7 +22,7 @@ Cold Front uses an **npm workspaces** TypeScript monorepo split into three packa
 
 ## 2. Authoritative Simulation & Tick Rate
 
-- **Simulation tick rate:** **20 Hz** (`50 ms` fixed step via Colyseus `setSimulationInterval`, with `dt` clamped to `<= 0.25 s` to protect against host stalls).
+- **Simulation tick rate:** **20 Hz** target cadence (`50 ms` interval via Colyseus `setSimulationInterval`), passing variable elapsed time capped at `<= 0.25 s` (`250 ms`) to movement and heat steps to protect against host stalls (can tighten to strict fixed-timestep accumulator in Phase 3 if client rollback prediction is added).
 - **State patch rate:** Colyseus binary schema patches broadcast at **20 Hz** (tunable to 10–15 Hz if bandwidth spikes under 32 players + 12 bots + mobs).
 - **Client rendering:** Runs at native display refresh (`60+ fps` via `requestAnimationFrame`), smoothly interpolating remote entities (`exp(-k * dt)` smoothing) and applying fixed-pitch ~70° camera tracking centered on the local survivor.
 - **Input flow:** Clients send compact intent payloads (e.g., normalized `{ dx, dz }`, sprint/dodge/attack/interact actions). The server validates ranges, normalizes vectors to prevent diagonal speed exploits, applies stamina/cold/weight modifiers, and updates authoritative state.
@@ -113,9 +113,9 @@ Per official rules at `joinaigamejam.com`, Cold Front is submitted as **ONE free
 ### External Colyseus Server Connectivity (WSS + CORS)
 Because the static HTML5 client runs inside itch.io's HTTPS iframe, all network traffic to the authoritative Colyseus server must satisfy browser mixed-content and CORS rules:
 1. **TLS / Secure WebSocket (`wss://`):** The external Colyseus server MUST sit behind TLS (e.g., Caddy, Nginx + Let's Encrypt, Fly.io proxy, or Railway TLS) so matchmaking HTTP calls use `https://` and game rooms upgrade over `wss://`. Plain `ws://` is blocked by browsers inside HTTPS itch.io embeds.
-2. **CORS Headers:** Matchmaking (`POST /matchmake/joinOrCreate/cold_front`, `GET /health`) must return valid `Access-Control-Allow-Origin` headers covering `https://html-classic.itch.zone`, `https://itch.io`, and local dev ports (configured via `CORS_ORIGINS` env var on `@cold-front/server`).
+2. **CORS Headers:** Custom Express routes (`GET /health`) use the `cors` middleware controlled by `CORS_ORIGINS` (covering `https://html-classic.itch.zone`, `https://itch.io`, and local dev ports). Colyseus's built-in matchmaking HTTP endpoints (`POST /matchmake/joinOrCreate/cold_front`) set their own CORS headers directly, echoing the request `Origin` (or `*` when no `Origin` header is sent); tighten via reverse-proxy or Colyseus CORS config in production if strict origin allowlisting is required.
 3. **Server URL Configuration:**
-   - **Build-time:** `VITE_SERVER_URL=wss://play.coldfront.example npm run build --workspace=@cold-front/client` bakes the production server endpoint directly into the itch.io ZIP.
+   - **Build-time:** `npm run build --workspace=@cold-front/shared && VITE_SERVER_URL=wss://play.coldfront.example npm run build --workspace=@cold-front/client` builds the shared package and bakes the production server endpoint directly into the itch.io ZIP.
    - **Runtime override:** `?server=wss://...` URL query parameter lets developers or judges point a build at an alternate or local server without rebuilding.
 4. **Server-Down / Unreachable Fallback:** If the external server is restarting, overloaded, or offline, the client catches connection/disconnect errors and renders a clear non-crashing **Server Unreachable** overlay displaying the attempted endpoint, reason, and a **Retry Connection** button.
 5. **Entry Instructions & No Login:** Reviewers play immediately as guests with no login. The itch.io entry instructions (mirrored in `README.md`) document server availability, single-player viability (1 human works with autonomous bots), and local self-host instructions if anyone inspects the repo.

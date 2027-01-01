@@ -42,7 +42,7 @@ cold-front/
 ## Local Setup & Running
 
 ### Prerequisites
-- **Node.js 20+** (tested on Node 24) and **npm 10+**
+- **Node.js 22.12+** (tested on Node 24) and **npm 10+**
 
 ### Install & Run Both Server and Client
 ```bash
@@ -72,6 +72,7 @@ npm run typecheck    # TypeScript check across all workspaces
 To build a standalone static HTML5 client pointed at an external TLS-backed Colyseus server:
 
 ```bash
+npm run build --workspace=@cold-front/shared
 VITE_SERVER_URL=wss://your-colyseus-host npm run build --workspace=@cold-front/client
 ```
 

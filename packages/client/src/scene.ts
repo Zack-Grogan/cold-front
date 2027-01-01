@@ -147,6 +147,7 @@ export class ColdFrontScene {
 
     for (const [id, visual] of this.fireVisuals) {
       if (!activeIds.has(id)) {
+        this.disposeObject(visual.group);
         this.scene.remove(visual.group);
         this.fireVisuals.delete(id);
       }
@@ -233,10 +234,23 @@ export class ColdFrontScene {
 
     for (const [id, visual] of this.playerVisuals) {
       if (!activeIds.has(id)) {
+        this.disposeObject(visual.group);
         this.scene.remove(visual.group);
         this.playerVisuals.delete(id);
       }
     }
+  }
+
+  private disposeObject(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.dispose();
+      if (Array.isArray(obj.material)) {
+        for (const mat of obj.material) mat.dispose();
+      } else {
+        obj.material.dispose();
+      }
+    });
   }
 
   private createPlayerVisual(player: PlayerSnapshot): PlayerVisual {

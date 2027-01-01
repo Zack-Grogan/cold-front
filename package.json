@@ -6,12 +6,18 @@
   "workspaces": [
     "packages/*"
   ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "dev": "concurrently -k -n server,client -c cyan,yellow \"npm run dev:server\" \"npm run dev:client\"",
+    "predev": "npm run build --workspace=@cold-front/shared",
+    "dev": "concurrently -k -n shared,server,client -c green,cyan,yellow \"npm run dev:shared\" \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:shared": "npm run dev --workspace=@cold-front/shared",
     "dev:server": "npm run dev --workspace=@cold-front/server",
     "dev:client": "npm run dev --workspace=@cold-front/client",
     "build": "npm run build --workspace=@cold-front/shared && npm run build --workspace=@cold-front/server && npm run build --workspace=@cold-front/client",
     "test": "npm run test --workspace=@cold-front/shared",
+    "pretypecheck": "npm run build --workspace=@cold-front/shared",
     "typecheck": "npm run typecheck --workspace=@cold-front/shared && npm run typecheck --workspace=@cold-front/server && npm run typecheck --workspace=@cold-front/client",
     "start:server": "npm run start --workspace=@cold-front/server"
   },

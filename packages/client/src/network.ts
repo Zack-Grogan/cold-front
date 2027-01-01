@@ -61,17 +61,18 @@ export class GameNetwork {
   async connect(): Promise<void> {
     this.endpoint = getServerUrl();
     if (this.room) {
-      await this.room.leave().catch(() => {});
+      const previousRoom = this.room;
       this.room = null;
+      await previousRoom.leave().catch(() => {});
     }
 
-    const client = new Client(this.endpoint);
     const joinOptions: JoinOptions = {
       guestToken: getOrCreateGuestToken(),
       name: getPreferredName(),
     };
 
     try {
+      const client = new Client(this.endpoint);
       const room = await client.joinOrCreate<RawRoomState>(ROOM_NAME, joinOptions);
       this.room = room;
       this.lastInput = { dx: 0, dz: 0 };
@@ -79,10 +80,12 @@ export class GameNetwork {
       this.handlers.onConnected(room.roomId, room.sessionId, this.endpoint);
 
       room.onStateChange((state) => {
+        if (this.room !== room) return;
         this.handlers.onState(this.extractSnapshot(room, state));
       });
 
       room.onLeave((code) => {
+        if (this.room !== room) return;
         this.room = null;
         this.handlers.onDisconnected(
           `Disconnected from server (close code ${code}).`,
@@ -91,6 +94,7 @@ export class GameNetwork {
       });
 
       room.onError((code, message) => {
+        if (this.room !== room) return;
         this.handlers.onDisconnected(
           `Server room error (${code}): ${message ?? "Unknown error"}`,
           this.endpoint

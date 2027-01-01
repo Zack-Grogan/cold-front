@@ -6,6 +6,7 @@ import {
   HEAT_FIRE_RECOVERY_PER_SEC,
   HEAT_MAX,
   HEAT_MIN,
+  PLAYER_RADIUS,
   WORLD_HALF_SIZE,
   evaluateFireWarmth,
   normalizeMoveInput,
@@ -76,14 +77,17 @@ describe("shared body-heat simulation", () => {
     expect(result.nearFire).toBe(true);
   });
 
-  it("selects the strongest warmth factor across multiple fires", () => {
-    const fires: FireSource[] = [
-      { id: "far", x: 10, z: 0, warmRadius: 4 },
-      { id: "near", x: 3, z: 0, warmRadius: 4 },
-    ];
-    const warmth = evaluateFireWarmth({ x: 3, z: 0 }, fires);
-    expect(warmth.nearFire).toBe(true);
-    expect(warmth.warmthFactor).toBeCloseTo(1, 5);
+  it("selects the strongest warmth factor across multiple overlapping fires", () => {
+    const farFire: FireSource = { id: "far", x: 6, z: 0, warmRadius: 4 };
+    const nearFire: FireSource = { id: "near", x: 3, z: 0, warmRadius: 4 };
+
+    const farThenNear = evaluateFireWarmth({ x: 3, z: 0 }, [farFire, nearFire]);
+    const nearThenFar = evaluateFireWarmth({ x: 3, z: 0 }, [nearFire, farFire]);
+
+    expect(farThenNear.nearFire).toBe(true);
+    expect(farThenNear.warmthFactor).toBeCloseTo(1, 5);
+    expect(nearThenFar.nearFire).toBe(true);
+    expect(nearThenFar.warmthFactor).toBeCloseTo(1, 5);
   });
 
   it("returns unchanged clamped heat when dtSeconds is zero or negative", () => {
@@ -116,7 +120,7 @@ describe("shared movement helpers", () => {
       { dx: 1, dz: 0 },
       5
     );
-    expect(moved.x).toBeLessThan(WORLD_HALF_SIZE);
+    expect(moved.x).toBeCloseTo(WORLD_HALF_SIZE - PLAYER_RADIUS, 5);
     expect(moved.rotationY).not.toBeNull();
   });
 });
