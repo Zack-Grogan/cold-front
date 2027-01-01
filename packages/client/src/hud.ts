@@ -12,9 +12,11 @@ export class ColdFrontHud {
   private readonly errorMessageEl = document.getElementById("error-message")!;
   private readonly errorEndpointEl = document.getElementById("error-endpoint")!;
   private readonly retryBtnEl = document.getElementById("retry-btn")!;
+  private readonly offlineBtnEl = document.getElementById("offline-btn")!;
 
-  constructor(onRetry: () => void) {
+  constructor(onRetry: () => void, onPlayOffline: () => void) {
     this.retryBtnEl.addEventListener("click", onRetry);
+    this.offlineBtnEl.addEventListener("click", onPlayOffline);
   }
 
   setConnecting(): void {
@@ -27,6 +29,13 @@ export class ColdFrontHud {
     this.badgeEl.textContent = "Connected";
     this.badgeEl.className = "badge badge-connected";
     this.shardInfoEl.textContent = `Guest mode · Shard ${roomId}`;
+    this.errorOverlayEl.classList.add("hidden");
+  }
+
+  setOfflineSolo(): void {
+    this.badgeEl.textContent = "Solo Offline";
+    this.badgeEl.className = "badge badge-connecting";
+    this.shardInfoEl.textContent = "Local solo preview · No server connected";
     this.errorOverlayEl.classList.add("hidden");
   }
 

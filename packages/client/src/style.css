@@ -287,9 +287,15 @@ body,
   border-radius: 4px;
 }
 
-#retry-btn {
-  align-self: flex-start;
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 4px;
+}
+
+#retry-btn,
+.btn-secondary {
   background: #2563eb;
   color: #ffffff;
   border: none;
@@ -302,4 +308,14 @@ body,
 
 #retry-btn:hover {
   background: #1d4ed8;
+}
+
+.btn-secondary {
+  background: rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #e2e8f0;
+}
+
+.btn-secondary:hover {
+  background: rgba(148, 163, 184, 0.32);
 }
