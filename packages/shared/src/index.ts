@@ -7,3 +7,4 @@ export * from "./bindings.js";
 export * from "./world.js";
 export * from "./survival.js";
 export * from "./items.js";
+export * from "./building.js";
