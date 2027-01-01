@@ -1,50 +1,28 @@
+// [NET-01] Colyseus authoritative shard room (32 max clients, 20 Hz simulation tick)
+// [NET-02] Periodic JSON snapshot persistence & restart recovery
+// [ACC-01] Zero-login guest token play
+
+import path from "node:path";
 import { Room, type Client } from "colyseus";
 import {
-  ABILITY_E_COOLDOWN_SEC,
-  ABILITY_E_DRAIN_MULTIPLIER,
-  ABILITY_E_DURATION_SEC,
-  ABILITY_Q_ARC_RAD,
-  ABILITY_Q_COOLDOWN_SEC,
-  ABILITY_Q_KNOCKBACK,
-  ABILITY_Q_RANGE,
-  ABILITY_R_COOLDOWN_SEC,
-  ABILITY_R_HEAT_BURST,
-  ABILITY_W_COOLDOWN_SEC,
-  ABILITY_W_DURATION_SEC,
-  ABILITY_W_SPEED_MULTIPLIER,
-  FIRE_DEFAULT_WARM_RADIUS,
-  HEALTH_MAX,
-  HEAT_MAX,
-  HEAT_START,
-  MELEE_ARC_RAD,
-  MELEE_COOLDOWN_SEC,
-  MELEE_DAMAGE,
-  MELEE_RANGE,
+  ColdFrontSimulation,
   PLAYER_COLORS,
-  PLAYER_SPEED,
   TICK_INTERVAL_MS,
-  WORLD_HALF_SIZE,
-  applyDamage,
-  clamp,
-  clampWorldPosition,
-  computeAimAngle,
-  computeKnockbackPosition,
-  evaluateMeleeArc,
-  isCooldownReady,
-  stepBodyHeat,
-  stepMoveTowardTarget,
-  tickCooldown,
   type AbilityMessage,
   type AttackMessage,
-  type CombatTarget,
-  type CombatVisualEvent,
-  type FireSource,
+  type BuildingMaterial,
+  type ItemId,
   type JoinOptions,
   type MoveTargetMessage,
+  type SnowCodePattern,
+  type StructureKind,
+  type WorldSnapshotData,
 } from "@cold-front/shared";
 import { ColdFrontState, FireState, PlayerState } from "../schema/ColdFrontState.js";
-
-const SPAWN_RING_RADIUS = 6.5;
+import {
+  DEFAULT_SNAPSHOT_INTERVAL_MS,
+  ShardSnapshotStore,
+} from "../persistence.js";
 
 function sanitizeName(rawName: unknown, fallbackSuffix: string): string {
   if (typeof rawName === "string") {
@@ -57,164 +35,163 @@ function sanitizeName(rawName: unknown, fallbackSuffix: string): string {
 export class ColdFrontRoom extends Room<{ state: ColdFrontState }> {
   maxClients = 32;
 
+  private sim!: ColdFrontSimulation;
+  private snapshotStore!: ShardSnapshotStore;
   private joinCounter = 0;
+  private tickCount = 0;
+  private lastPersistAtMs = Date.now();
+  private playerColors = new Map<string, string>();
 
   onCreate(): void {
     this.setState(new ColdFrontState());
 
-    const centralFire = new FireState();
-    centralFire.id = "campfire-center";
-    centralFire.x = 0;
-    centralFire.z = 0;
-    centralFire.warmRadius = FIRE_DEFAULT_WARM_RADIUS;
-    this.state.fires.push(centralFire);
+    const snapshotPath =
+      process.env.COLD_FRONT_SNAPSHOT_PATH ??
+      path.resolve(process.cwd(), "data/shard-snapshot.json");
+    this.snapshotStore = new ShardSnapshotStore({ filePath: snapshotPath });
 
+    const saved = this.snapshotStore.load<WorldSnapshotData>();
+    this.sim = new ColdFrontSimulation({
+      seed: saved?.seed ?? 20270101,
+      minTotalSurvivors: 12,
+    });
+    if (saved) {
+      this.sim.importPersistenceSnapshot(saved);
+    }
+
+    this.syncSchemaState();
+
+    // ---- Movement & Combat [CTL-01..03] ----
     this.onMessage("moveTarget", (client, message: unknown) => {
-      const player = this.state.players.get(client.sessionId);
-      if (!player || !message || typeof message !== "object") return;
+      if (!message || typeof message !== "object") return;
       const payload = message as Partial<MoveTargetMessage>;
-      const rawX = Number(payload.x);
-      const rawZ = Number(payload.z);
-      if (!Number.isFinite(rawX) || !Number.isFinite(rawZ)) return;
-
-      const clamped = clampWorldPosition({ x: rawX, z: rawZ }, WORLD_HALF_SIZE);
-      player.moveTargetX = clamped.x;
-      player.moveTargetZ = clamped.z;
-      player.hasMoveTarget = true;
+      this.sim.setMoveTarget(client.sessionId, Number(payload.x), Number(payload.z));
     });
 
     this.onMessage("stopMove", (client) => {
-      const player = this.state.players.get(client.sessionId);
-      if (!player) return;
-      player.hasMoveTarget = false;
+      this.sim.stopMove(client.sessionId);
     });
 
     this.onMessage("attack", (client, message: unknown) => {
-      const player = this.state.players.get(client.sessionId);
-      if (!player || !isCooldownReady(player.attackCooldown)) return;
-
       const payload = (message && typeof message === "object"
         ? message
         : {}) as Partial<AttackMessage>;
+      const survivor = this.sim.survivors.get(client.sessionId);
+      if (!survivor) return;
       const aimX = Number.isFinite(Number(payload.aimX))
         ? Number(payload.aimX)
-        : player.x + Math.sin(player.rotationY);
+        : survivor.x + Math.sin(survivor.facing);
       const aimZ = Number.isFinite(Number(payload.aimZ))
         ? Number(payload.aimZ)
-        : player.z + Math.cos(player.rotationY);
-
-      const aimAngle = computeAimAngle(
-        { x: player.x, z: player.z },
-        { x: aimX, z: aimZ },
-        player.rotationY
-      );
-      player.rotationY = aimAngle;
-      player.attackCooldown = MELEE_COOLDOWN_SEC;
-
-      this.emitCombatEvent({
-        kind: "swing",
-        actorId: client.sessionId,
-        x: player.x,
-        z: player.z,
-        angle: aimAngle,
-      });
-
-      const targets = this.collectOtherTargets(client.sessionId);
-      const hits = evaluateMeleeArc(
-        { x: player.x, z: player.z },
-        aimAngle,
-        targets,
-        { range: MELEE_RANGE, arcRad: MELEE_ARC_RAD }
-      );
-
-      for (const hit of hits) {
-        const victim = this.state.players.get(hit.targetId);
-        if (!victim) continue;
-        const dmg = applyDamage(victim.hp, MELEE_DAMAGE, victim.maxHp);
-        victim.hp = dmg.hp;
-
-        this.emitCombatEvent({
-          kind: "hit",
-          actorId: client.sessionId,
-          targetId: hit.targetId,
-          x: victim.x,
-          z: victim.z,
-          amount: MELEE_DAMAGE,
-        });
-
-        if (dmg.defeated) {
-          this.respawnPlayer(victim);
-        }
-      }
+        : survivor.z + Math.cos(survivor.facing);
+      this.sim.performAttack(client.sessionId, aimX, aimZ);
     });
 
     this.onMessage("ability", (client, message: unknown) => {
-      const player = this.state.players.get(client.sessionId);
-      if (!player || !message || typeof message !== "object") return;
+      if (!message || typeof message !== "object") return;
       const payload = message as Partial<AbilityMessage>;
-      const slot = payload.slot;
-
-      if (slot === "Q" && isCooldownReady(player.qCooldown)) {
-        const aimX = Number.isFinite(Number(payload.aimX))
-          ? Number(payload.aimX)
-          : player.x + Math.sin(player.rotationY);
-        const aimZ = Number.isFinite(Number(payload.aimZ))
-          ? Number(payload.aimZ)
-          : player.z + Math.cos(player.rotationY);
-        const aimAngle = computeAimAngle(
-          { x: player.x, z: player.z },
-          { x: aimX, z: aimZ },
-          player.rotationY
+      if (
+        payload.slot === "Q" ||
+        payload.slot === "W" ||
+        payload.slot === "E" ||
+        payload.slot === "R"
+      ) {
+        this.sim.triggerAbility(
+          client.sessionId,
+          payload.slot,
+          typeof payload.aimX === "number" ? payload.aimX : undefined,
+          typeof payload.aimZ === "number" ? payload.aimZ : undefined
         );
-        player.rotationY = aimAngle;
-        player.qCooldown = ABILITY_Q_COOLDOWN_SEC;
-
-        this.emitCombatEvent({
-          kind: "shove",
-          actorId: client.sessionId,
-          x: player.x,
-          z: player.z,
-          angle: aimAngle,
-        });
-
-        const hits = evaluateMeleeArc(
-          { x: player.x, z: player.z },
-          aimAngle,
-          this.collectOtherTargets(client.sessionId),
-          { range: ABILITY_Q_RANGE, arcRad: ABILITY_Q_ARC_RAD }
-        );
-
-        for (const hit of hits) {
-          const victim = this.state.players.get(hit.targetId);
-          if (!victim) continue;
-          const pushed = computeKnockbackPosition(
-            { x: player.x, z: player.z },
-            { x: victim.x, z: victim.z },
-            ABILITY_Q_KNOCKBACK,
-            aimAngle,
-            WORLD_HALF_SIZE
-          );
-          victim.x = pushed.x;
-          victim.z = pushed.z;
-          victim.hasMoveTarget = false;
-        }
-      } else if (slot === "W" && isCooldownReady(player.wCooldown)) {
-        player.wCooldown = ABILITY_W_COOLDOWN_SEC;
-        player.sprintRemaining = ABILITY_W_DURATION_SEC;
-      } else if (slot === "E" && isCooldownReady(player.eCooldown)) {
-        player.eCooldown = ABILITY_E_COOLDOWN_SEC;
-        player.wrapRemaining = ABILITY_E_DURATION_SEC;
-      } else if (slot === "R" && isCooldownReady(player.rCooldown)) {
-        player.rCooldown = ABILITY_R_COOLDOWN_SEC;
-        player.heat = clamp(player.heat + ABILITY_R_HEAT_BURST, 0, HEAT_MAX);
-        this.emitCombatEvent({
-          kind: "kindle",
-          actorId: client.sessionId,
-          x: player.x,
-          z: player.z,
-          amount: ABILITY_R_HEAT_BURST,
-        });
       }
+    });
+
+    // ---- Survival, Inventory, Crafting & Building [SYS-INV-01, BLD-01..08] ----
+    this.onMessage("interact", (client) => {
+      this.sim.interact(client.sessionId);
+    });
+
+    this.onMessage("craft", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const recipeId = String((message as { recipeId?: unknown }).recipeId ?? "");
+      this.sim.craft(client.sessionId, recipeId);
+    });
+
+    this.onMessage("eat", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const itemId = String((message as { itemId?: unknown }).itemId ?? "") as ItemId;
+      this.sim.eatItem(client.sessionId, itemId);
+    });
+
+    this.onMessage("equip", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const itemId = String((message as { itemId?: unknown }).itemId ?? "") as ItemId;
+      this.sim.equipItem(client.sessionId, itemId);
+    });
+
+    this.onMessage("placeCampfire", (client) => {
+      this.sim.placeCampfire(client.sessionId);
+    });
+
+    this.onMessage("pitchWrap", (client) => {
+      this.sim.pitchCarriedWrap(client.sessionId);
+    });
+
+    this.onMessage("build", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const m = message as {
+        kind?: StructureKind;
+        material?: BuildingMaterial;
+        x?: number;
+        z?: number;
+        snowCodePattern?: SnowCodePattern;
+      };
+      if (!m.kind || !m.material) return;
+      this.sim.buildStructure(
+        client.sessionId,
+        m.kind,
+        m.material,
+        Number(m.x ?? 0),
+        Number(m.z ?? 0),
+        m.snowCodePattern
+      );
+    });
+
+    // ---- Valley Map Notes [SYS-MAP-01] & Parties [PTY-01] ----
+    this.onMessage("mapNoteAdd", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const m = message as { x?: number; z?: number; text?: string };
+      this.sim.addMapNote(
+        client.sessionId,
+        Number(m.x ?? 0),
+        Number(m.z ?? 0),
+        String(m.text ?? "")
+      );
+    });
+
+    this.onMessage("mapNoteDelete", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const noteId = String((message as { noteId?: unknown }).noteId ?? "");
+      this.sim.deleteMapNote(client.sessionId, noteId);
+    });
+
+    this.onMessage("partyCreate", (client) => {
+      this.sim.createParty(client.sessionId);
+    });
+
+    this.onMessage("partyJoin", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const code = String((message as { code?: unknown }).code ?? "");
+      this.sim.joinPartyByCode(client.sessionId, code);
+    });
+
+    this.onMessage("partyLeave", (client) => {
+      this.sim.leaveParty(client.sessionId);
+    });
+
+    this.onMessage("partyPing", (client, message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const m = message as { x?: number; z?: number };
+      this.sim.setPartyRallyPing(client.sessionId, Number(m.x ?? 0), Number(m.z ?? 0));
     });
 
     this.setSimulationInterval((deltaTimeMs) => {
@@ -224,115 +201,128 @@ export class ColdFrontRoom extends Room<{ state: ColdFrontState }> {
 
   onJoin(client: Client, options?: JoinOptions): void {
     const index = this.joinCounter++;
-    const angle = (index * 2.39996) % (Math.PI * 2);
-    const spawnX = Math.cos(angle) * SPAWN_RING_RADIUS;
-    const spawnZ = Math.sin(angle) * SPAWN_RING_RADIUS;
+    const name = sanitizeName(
+      options?.name,
+      client.sessionId.slice(0, 4).toUpperCase()
+    );
+    const color = PLAYER_COLORS[index % PLAYER_COLORS.length] ?? "#2e86de";
+    this.playerColors.set(client.sessionId, color);
 
-    const player = new PlayerState();
-    player.id = client.sessionId;
-    player.name = sanitizeName(options?.name, client.sessionId.slice(0, 4).toUpperCase());
-    player.color = PLAYER_COLORS[index % PLAYER_COLORS.length] ?? "#2e86de";
-    player.x = spawnX;
-    player.z = spawnZ;
-    player.rotationY = Math.atan2(-spawnX, -spawnZ);
-    player.heat = HEAT_START;
-    player.nearFire = false;
-    player.isFrozen = false;
-    player.hp = HEALTH_MAX;
-    player.maxHp = HEALTH_MAX;
-    player.hasMoveTarget = false;
-    player.moveTargetX = spawnX;
-    player.moveTargetZ = spawnZ;
-
-    this.state.players.set(client.sessionId, player);
+    this.sim.addHumanSurvivor(client.sessionId, name, false);
+    this.syncSchemaState();
+    client.send("worldSnapshot", this.sim.getViewerSnapshot(client.sessionId));
   }
 
   onLeave(client: Client): void {
-    this.state.players.delete(client.sessionId);
+    this.sim.removeHumanSurvivor(client.sessionId);
+    this.playerColors.delete(client.sessionId);
+    this.syncSchemaState();
   }
 
-  private collectOtherTargets(excludeId: string): CombatTarget[] {
-    const targets: CombatTarget[] = [];
-    this.state.players.forEach((other, sessionId) => {
-      if (sessionId === excludeId) return;
-      targets.push({ id: sessionId, x: other.x, z: other.z });
-    });
-    return targets;
-  }
-
-  private respawnPlayer(player: PlayerState): void {
-    const angle = (this.joinCounter++ * 2.39996) % (Math.PI * 2);
-    player.x = Math.cos(angle) * SPAWN_RING_RADIUS;
-    player.z = Math.sin(angle) * SPAWN_RING_RADIUS;
-    player.rotationY = Math.atan2(-player.x, -player.z);
-    player.hp = player.maxHp;
-    player.heat = HEAT_START;
-    player.hasMoveTarget = false;
-    player.moveTargetX = player.x;
-    player.moveTargetZ = player.z;
-  }
-
-  private emitCombatEvent(event: CombatVisualEvent): void {
-    this.broadcast("combatEvent", event);
+  onDispose(): void {
+    try {
+      this.snapshotStore.save(this.sim.exportPersistenceSnapshot());
+    } catch (err) {
+      console.error("[cold-front] Failed to persist shard snapshot on dispose:", err);
+    }
   }
 
   private stepSimulation(deltaTimeMs: number): void {
     const dtSeconds = Math.min(deltaTimeMs / 1000, 0.25);
+    const events = this.sim.step(dtSeconds);
 
-    const fires: FireSource[] = [];
-    for (const fire of this.state.fires) {
-      fires.push({
-        id: fire.id,
-        x: fire.x,
-        z: fire.z,
-        warmRadius: fire.warmRadius,
-      });
+    for (const ev of events) {
+      if (ev.type === "combat" && ev.combat) {
+        this.broadcast("combatEvent", ev.combat);
+      } else if (ev.type === "toast" && ev.text) {
+        if (ev.targetPlayerId) {
+          const targetClient = this.clients.find(
+            (c) => c.sessionId === ev.targetPlayerId
+          );
+          targetClient?.send("toast", { text: ev.text });
+        } else {
+          this.broadcast("toast", { text: ev.text });
+        }
+      } else if (ev.type === "dawn" && ev.text) {
+        this.broadcast("dawnSummary", { text: ev.text });
+      }
     }
 
-    this.state.players.forEach((player) => {
-      player.attackCooldown = tickCooldown(player.attackCooldown, dtSeconds);
-      player.qCooldown = tickCooldown(player.qCooldown, dtSeconds);
-      player.wCooldown = tickCooldown(player.wCooldown, dtSeconds);
-      player.eCooldown = tickCooldown(player.eCooldown, dtSeconds);
-      player.rCooldown = tickCooldown(player.rCooldown, dtSeconds);
-      player.sprintRemaining = tickCooldown(player.sprintRemaining, dtSeconds);
-      player.wrapRemaining = tickCooldown(player.wrapRemaining, dtSeconds);
+    this.syncSchemaState();
 
-      const moveSpeed =
-        PLAYER_SPEED * (player.sprintRemaining > 0 ? ABILITY_W_SPEED_MULTIPLIER : 1);
-
-      if (player.hasMoveTarget) {
-        const moved = stepMoveTowardTarget(
-          { x: player.x, z: player.z },
-          { x: player.moveTargetX, z: player.moveTargetZ },
-          dtSeconds,
-          moveSpeed,
-          WORLD_HALF_SIZE
-        );
-        player.x = moved.x;
-        player.z = moved.z;
-        if (moved.rotationY !== null) {
-          player.rotationY = moved.rotationY;
-        }
-        if (moved.arrived) {
-          player.hasMoveTarget = false;
-        }
+    // Broadcast rich viewer snapshot at 10 Hz (every 2nd tick)
+    this.tickCount++;
+    if (this.tickCount % 2 === 0) {
+      for (const client of this.clients) {
+        client.send("worldSnapshot", this.sim.getViewerSnapshot(client.sessionId));
       }
+    }
 
-      const heatStep = stepBodyHeat(
-        player.heat,
-        { x: player.x, z: player.z },
-        fires,
-        dtSeconds,
-        {
-          drainMultiplier:
-            player.wrapRemaining > 0 ? ABILITY_E_DRAIN_MULTIPLIER : 1.0,
-        }
-      );
+    // Periodic atomic JSON snapshot save [NET-02]
+    const now = Date.now();
+    if (now - this.lastPersistAtMs >= DEFAULT_SNAPSHOT_INTERVAL_MS) {
+      this.lastPersistAtMs = now;
+      try {
+        this.snapshotStore.save(this.sim.exportPersistenceSnapshot());
+      } catch (err) {
+        console.error("[cold-front] Failed periodic snapshot save:", err);
+      }
+    }
+  }
 
-      player.heat = heatStep.heat;
-      player.nearFire = heatStep.nearFire;
-      player.isFrozen = heatStep.isFrozen;
-    });
+  private syncSchemaState(): void {
+    // Sync campfires into Colyseus schema
+    this.state.fires.clear();
+    for (const f of this.sim.fires) {
+      const fs = new FireState();
+      fs.id = f.id;
+      fs.x = f.x;
+      fs.z = f.z;
+      fs.warmRadius = f.warmRadius;
+      this.state.fires.push(fs);
+    }
+
+    // Sync players + bots into Colyseus schema
+    const activeIds = new Set<string>();
+    let idx = 0;
+    for (const s of this.sim.survivors.values()) {
+      activeIds.add(s.id);
+      let ps = this.state.players.get(s.id);
+      if (!ps) {
+        ps = new PlayerState();
+        ps.id = s.id;
+        ps.name = s.name;
+        ps.color =
+          this.playerColors.get(s.id) ??
+          PLAYER_COLORS[idx % PLAYER_COLORS.length] ??
+          "#2e86de";
+        this.state.players.set(s.id, ps);
+      }
+      ps.x = s.x;
+      ps.z = s.z;
+      ps.rotationY = s.facing;
+      ps.heat = s.heat;
+      ps.nearFire = s.nearFire;
+      ps.isFrozen = s.heat <= 0;
+      ps.hp = s.health;
+      ps.maxHp = 100;
+      ps.hasMoveTarget = s.hasMoveTarget;
+      ps.moveTargetX = s.targetX;
+      ps.moveTargetZ = s.targetZ;
+      ps.attackCooldown = s.attackCooldown;
+      ps.qCooldown = s.qCooldown;
+      ps.wCooldown = s.wCooldown;
+      ps.eCooldown = s.eCooldown;
+      ps.rCooldown = s.rCooldown;
+      ps.sprintRemaining = s.sprintRemaining;
+      ps.wrapRemaining = s.wrapActive ? 5 : 0;
+      idx++;
+    }
+
+    for (const existingId of Array.from(this.state.players.keys())) {
+      if (!activeIds.has(existingId)) {
+        this.state.players.delete(existingId);
+      }
+    }
   }
 }
