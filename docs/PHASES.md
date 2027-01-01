@@ -1,7 +1,7 @@
 # Cold Front — Phased Build Plan (Jan 1–28, 2027)
 
-Entry for **Asmongold's AI Game Jam 2027** (dev window: **Jan 1–28, 2027**).  
-Design source of truth: the FROZEN world design spec (`Cold Front: persistent-world hybrid spec`) and the `Cold Front: Item & Systems Compendium`.
+Entry for **Asmongold's AI Game Jam 2027** (dev window: **Jan 1–28, 2027**, submission deadline **Jan 28, 2027, 9:59 PM PT**).  
+Design source of truth: [`docs/design/WORLD_SPEC.md`](design/WORLD_SPEC.md) and [`docs/design/COMPENDIUM.md`](design/COMPENDIUM.md). See [`docs/ROADMAP.md`](ROADMAP.md), [`docs/FEATURES.md`](FEATURES.md), and [`docs/DECISIONS.md`](DECISIONS.md) for the endgame timeline, itemized feature IDs, and design audit defaults.
 
 > **Core rule:** Build all core survival, multiplayer, building, combat, mob, and storyteller systems with **placeholder primitive graphics first** (boxes, capsules, cylinders, planes, flat colors). Spend the early budget strictly on gameplay feel, networking, and persistence. Stylized 3D art, animation, audio, and trailer work happen only after the core loop is playable and verified.
 
